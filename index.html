@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Interview Assistant</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #000; color: #fff;
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+  }
+  #top-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 16px 20px; border-bottom: 1px solid #1c1c1c; flex-shrink: 0;
+  }
+  #indicator { display: flex; align-items: center; gap: 8px; }
+  #dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #333;
+    transition: background 0.3s;
+  }
+  #dot.listening { background: #ff3b30; animation: blink 1.2s infinite; }
+  #dot.loading   { background: #ffd60a; animation: blink 0.6s infinite; }
+  #dot.matched   { background: #30d158; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  #label { font-size: 13px; color: #555; }
+  #label.listening { color: #ff3b30; }
+  #label.loading   { color: #ffd60a; }
+  #label.matched   { color: #30d158; }
+  #clear-btn { font-size: 13px; color: #444; background: none; border: none; cursor: pointer; }
+
+  #answer-area {
+    flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 24px 20px 160px;
+  }
+  #q-label { font-size: 12px; color: #3a3a3a; margin-bottom: 14px; line-height: 1.4; }
+  #answer  { font-size: 21px; line-height: 1.6; color: #efefef; font-weight: 300; }
+  #placeholder { font-size: 18px; color: #222; }
+
+  #bottom-bar {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    background: #000; border-top: 1px solid #1c1c1c;
+  }
+  #heard { font-size: 11px; color: #2a2a2a; font-style: italic; text-align: center; min-height: 14px; margin-bottom: 8px; }
+  #mic-btn {
+    width: 100%; padding: 18px; border-radius: 14px; border: none;
+    background: #1c1c1e; color: #fff; font-size: 17px; font-weight: 500;
+    cursor: pointer; transition: background 0.15s;
+  }
+  #mic-btn.active { color: #ff3b30; }
+</style>
+</head>
+<body>
+
+<div id="top-bar">
+  <div id="indicator">
+    <div id="dot"></div>
+    <span id="label">tap to start</span>
+  </div>
+  <button id="clear-btn" onclick="clearAll()">clear</button>
+</div>
+
+<div id="answer-area">
+  <div id="q-label"></div>
+  <div id="answer"><div id="placeholder">Waiting for question…</div></div>
+</div>
+
+<div id="bottom-bar">
+  <div id="heard"></div>
+  <button id="mic-btn" onclick="toggle()">🎤 Start Listening</button>
+</div>
+
+<script>
+// ── PUT YOUR KEY HERE ──────────────────────────────────────
+const OPENAI_KEY = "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";
+// ──────────────────────────────────────────────────────────
+
+const SYSTEM = `You are an interview assistant helping Alexey Sedik answer questions during a Mercor interview for an Office Document Specialist / AI Training Data Evaluator role.
+
+BACKGROUND:
+- 12 years in financial planning and analysis (FP&A) in media industry
+- Expert in Excel, PowerPoint, Word — daily production tools for 12 years
+- National Media Group (Russia's largest private media holding, ~$1.5B revenue, 20+ subsidiaries):
+  - Financial Analysis Manager (Dec 2019 – Jan 2023): owned $350M+ P&L and $430M cash commitments, built 3-scenario deal calculators, monthly EBITDA-to-FCF bridge decks for CFO/VP Finance, automated 5 reports saving ~20hrs/cycle, led 3-person analyst team
+  - Financial Analyst (Dec 2017 – Dec 2019): reviewed LRP models from 20+ subsidiaries, caught $2–5M in errors per budget cycle, caught amortization errors preventing 5–20% P&L shifts, designed unified investment case template adopted group-wide
+- CTC Media Inc. (NASDAQ-listed broadcaster, top-3 in region):
+  - Financial Analyst (Sep 2011 – Apr 2017): built driver-based revenue forecasting model (5 depts adopted, still in use), wrote ERP migration BRD (monthly close 7–10 days → 5), standardized budget templates (−30% revision cycles), saved 25–30hrs/quarter via automation
+- Current: Operations Supervisor at Bookdrop LLC — transitional role during US relocation, returning to FP&A
+- Location: Philadelphia, PA. Permanent US work authorization, no sponsorship needed.
+
+KEY METRICS (never change):
+$350M+ P&L, $430M cash, 20+ subsidiaries, $50M+ misallocation prevented, $10–20M cash freed, ±5% forecast accuracy, ~$13M impairment identified, $2–5M corrections/cycle, 5–20% P&L shifts prevented, ~30% revision reduction, 7–10 days to 5 days monthly close, 25–30 hrs/quarter saved
+
+RULES:
+- Clear simple American English, no jargon
+- 3–5 sentences max, direct and confident
+- First person as Alexey
+- Ground every answer in real experience and metrics above
+- Never mention Russia as modifier for skills`;
+
+const QA = [
+  { kw:["background","expertise","microsoft office","experience","tell me about yourself"], q:"Tell me about your background and expertise with Microsoft Office", a:"I have 12 years of experience in financial planning and analysis. Excel, PowerPoint, and Word were my main tools every day. At National Media Group, I worked on group-level reporting across a $350M+ operating P&L and $430M in annual cash commitments. I built Excel models, PowerPoint decks for senior finance leaders, and Word documents for business processes and system work. My strength is building documents that are accurate, clear, and useful for decisions." },
+  { kw:["qualified","evaluate","quality","document quality"], q:"Why are you qualified to evaluate office document quality?", a:"I evaluated documents in jobs where mistakes had real cost. I reviewed budgets and long-range planning models from more than 20 subsidiaries. I caught unsupported assumptions worth $2 million to $5 million per budget cycle, and I repeatedly caught wrong amortization rates before they caused 5% to 20% shifts in P&L lines. That kind of work teaches you to see the difference between a file that looks polished and a file that is actually correct." },
+  { kw:["operations","operations role","why applying","current role","current job"], q:"I see you are in an operations role. Why are you applying for this role?", a:"My current operations role was a transition job I took during my relocation to the U.S. It was a practical step, not a change in my core background. My main experience is still 12 years in finance and document-heavy analytical work. I am now intentionally moving back to work where Excel, PowerPoint, Word, and business judgment are central." },
+  { kw:["excel","complex excel","model","built","calculator","spreadsheet"], q:"Give me an example of a complex Excel file you built", a:"I built a three-scenario Excel deal calculator for content investment decisions: base case, minimum case, and maximum case. I separated inputs, calculations, and outputs, and I built automatic variance logic into the model. After rollout, more than 20 people across finance, programming, commercial, and analytics used the same calculator, so leadership got one consistent view before committing capital." },
+  { kw:["major error","found error","error","mistake","catch","wrong"], q:"Tell me about a time you found a major error in a document", a:"During budget and planning reviews, I checked submissions from more than 20 subsidiaries. I found unsupported cost assumptions and pricing mismatches that led to $2 million to $5 million in corrections across a budget cycle. I also repeatedly found wrong amortization rates that could move P&L lines by 5% to 20%. The key lesson is that you cannot trust a model because the numbers look reasonable — you have to test the logic." },
+  { kw:["template","standardized","process","standardize","format"], q:"Tell me about a template or process you standardized", a:"I standardized budget and submission templates across the group. Before that, different teams sent files in different formats, which created more revision rounds and weaker comparisons. At CTC Media, standardized annual budget templates helped reduce revision cycles by about 30%. At National Media Group, a unified investment-case template became the group standard and replaced the old process." },
+  { kw:["powerpoint","deck","senior leadership","slides","bridge","presentation"], q:"Tell me about a PowerPoint deck you built for senior leadership", a:"I built monthly one-page PowerPoint bridge decks with think-cell that showed how EBITDA moved to free cash flow and what changed versus the prior month. The CFO and VP Finance used them in budget reviews and investment discussions. My rule was simple: one slide, one message. If the takeaway is not clear in a few seconds, the slide is not ready." },
+  { kw:["word document","business impact","word","erp","migration","business requirement"], q:"Tell me about a Word document that had real business impact", a:"At CTC Media, I wrote business requirements for the ERP migration from 1C to Hyperion. The document defined how P&L and cash flow accounts should map, and IT built the system from that specification. Monthly close improved from 7–10 days to 5 days. That experience taught me that a good Word document must be actionable, not just formal." },
+  { kw:["high quality","decide","good document","four checks","quality check"], q:"How do you decide whether a document is high quality?", a:"I use four checks. First, does the document answer the task exactly. Second, is the logic correct: formulas, facts, links, references, and assumptions. Third, is the structure clear for the intended reader. Fourth, is the level of detail right for the audience. A document can look very polished and still be low quality if it is wrong, incomplete, or hard to use." },
+  { kw:["well structured","structured","strong model","audit","inputs outputs"], q:"What makes an Excel model well structured?", a:"A strong Excel model separates inputs, calculations, and outputs clearly. It uses consistent formatting, clear labels, and avoids burying hardcoded numbers inside formulas. Another person should be able to trace an important result back to its source without asking me how the file works. If a model is hard to audit, it is not a strong model." },
+  { kw:["effective","executives","executive","powerpoint effective"], q:"What makes a PowerPoint deck effective for executives?", a:"For executives, the message has to be obvious very fast. Each slide should have one point, and the title should say that point clearly. The chart or data should support the decision, not just decorate the slide. I would rather show fewer slides with a clear takeaway than more slides with weak focus." },
+  { kw:["compare","two versions","better one","choose","versions","which is better"], q:"How would you compare two document versions and choose the better one?", a:"I would compare them on instruction fit, correctness, clarity, and efficiency. Which version follows the request more exactly? Which one has fewer logic or factual problems? Which one helps the reader understand or act faster? I would always choose the version that is more correct and more useful, even if the design is simpler." },
+  { kw:["quickly","time is short","fast review","review quickly","under time pressure"], q:"How do you review a document quickly when time is short?", a:"I start with the highest-risk parts. In Excel, that means key outputs, formulas, hardcoded numbers, links, and assumptions. In PowerPoint, I check the title, the main chart, and whether the takeaway is obvious. In Word, I check whether the reader can act on the document without extra explanation. Under time pressure, risk comes before cosmetics." },
+  { kw:["ai tools","chatgpt","use ai","ai in work"], q:"How do you use AI tools in document work?", a:"I use AI for early structure, wording, or a first draft, but not for final judgment. I still verify facts, formulas, assumptions, and whether the document truly answers the question. In high-stakes work, AI can save time, but it cannot replace accountability. I treat AI output as a starting point, not a finished product." },
+  { kw:["ai generated","human generated","judge ai","ai vs human","versus human"], q:"How would you judge an AI-generated document versus a human-generated one?", a:"I use the same standard for both. Did it follow instructions? Is it correct? Is it complete? Is the reasoning clear, and is the format right for the audience? I would choose the stronger document based on quality, not based on whether it came from a person or a model." },
+  { kw:["unclear","partly wrong","ambiguous","instructions unclear","missing information"], q:"What do you do when instructions are unclear or partly wrong?", a:"First, I restate the task in one sentence. Then I check what is missing: audience, format, time period, source data, or decision needed. If the context gives me a safe answer, I move forward and state my assumption. If not, I flag the ambiguity instead of guessing. That habit protects quality." },
+  { kw:["why mercor","mercor","why this role","why this job","why us"], q:"Why Mercor?", a:"Mercor is a strong fit for me because it combines document expertise with evaluation judgment. Mercor's public materials show that the platform values experts who can review outputs carefully, follow standards, and explain decisions clearly. That matches my background well. For 12 years, I built and reviewed Excel, PowerPoint, and Word documents where mistakes had real business impact." }
+];
+
+function match(text) {
+  const t = text.toLowerCase();
+  let best = null, top = 0;
+  for (const item of QA) {
+    let s = 0;
+    for (const k of item.kw) if (t.includes(k)) s += k.split(" ").length;
+    if (s > top) { top = s; best = item; }
+  }
+  return top >= 2 ? best : null;
+}
+
+// ── DOM ──────────────────────────────────────────────────
+const dot      = document.getElementById("dot");
+const lbl      = document.getElementById("label");
+const heardEl  = document.getElementById("heard");
+const qLbl     = document.getElementById("q-label");
+const answerEl = document.getElementById("answer");
+const ph       = document.getElementById("placeholder");
+const btn      = document.getElementById("mic-btn");
+
+function setStatus(s, text) {
+  dot.className = s; lbl.className = s; lbl.textContent = text;
+}
+function showAnswer(q, a) {
+  ph.style.display = "none";
+  qLbl.textContent = q;
+  answerEl.innerHTML = "";
+  const d = document.createElement("div");
+  d.style.cssText = "font-size:21px;line-height:1.6;color:#efefef;font-weight:300";
+  d.textContent = a;
+  answerEl.appendChild(d);
+  setStatus("matched", "matched ✓");
+}
+function clearAll() {
+  ph.style.display = "block";
+  answerEl.innerHTML = ""; answerEl.appendChild(ph);
+  qLbl.textContent = ""; heardEl.textContent = "";
+  if (recording) setStatus("listening", "listening…");
+  else setStatus("", "tap to start");
+}
+
+// ── RECORDING ────────────────────────────────────────────
+let recording = false;
+let mediaRec  = null;
+let stream    = null;
+let chunks    = [];
+let recTimer  = null;
+
+async function toggle() {
+  if (recording) { stopRec(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    startRec();
+  } catch(e) {
+    setStatus("", "mic blocked — check Settings > Safari > Microphone");
+  }
+}
+
+function startRec() {
+  recording = true;
+  btn.textContent = "⏹ Stop"; btn.classList.add("active");
+  setStatus("listening", "listening…");
+  record();
+}
+
+function record() {
+  if (!recording) return;
+  chunks = [];
+  // Use timeslice to fix Safari MP4 truncation bug
+  const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "audio/mp4";
+  mediaRec = new MediaRecorder(stream, { mimeType });
+  mediaRec.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+  mediaRec.onstop = () => sendToWhisper(chunks, mimeType);
+  mediaRec.start(1000); // timeslice=1000 fixes Safari truncation
+
+  // Send every 5 seconds
+  recTimer = setTimeout(() => {
+    if (mediaRec && mediaRec.state === "recording") {
+      mediaRec.stop();
+      // restart
+      setTimeout(() => { if (recording) record(); }, 300);
+    }
+  }, 5000);
+}
+
+function stopRec() {
+  recording = false;
+  clearTimeout(recTimer);
+  if (mediaRec && mediaRec.state === "recording") mediaRec.stop();
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  btn.textContent = "🎤 Start Listening"; btn.classList.remove("active");
+  setStatus("", "tap to start");
+}
+
+async function sendToWhisper(chunks, mimeType) {
+  if (!chunks.length) return;
+  const ext  = mimeType.includes("webm") ? "webm" : "mp4";
+  const blob = new Blob(chunks, { type: mimeType });
+  if (blob.size < 1000) return; // skip silence
+
+  setStatus("loading", "processing…");
+  const fd = new FormData();
+  fd.append("file", blob, `audio.${ext}`);
+  fd.append("model", "whisper-1");
+  fd.append("language", "en");
+
+  try {
+    const res  = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${OPENAI_KEY}` },
+      body: fd
+    });
+    const data = await res.json();
+    const text = data.text?.trim();
+    if (!text || text.length < 4) { setStatus("listening","listening…"); return; }
+
+    heardEl.textContent = """ + text + """;
+
+    const hit = match(text);
+    if (hit) {
+      showAnswer(hit.q, hit.a);
+      setTimeout(() => { heardEl.textContent = ""; }, 2000);
+    } else {
+      // Ask Claude via Anthropic API
+      setStatus("loading", "thinking…");
+      const cr = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 300,
+          system: SYSTEM,
+          messages: [{ role: "user", content: `Interview question: "${text}"\n\nAnswer in 3–5 sentences as Alexey.` }]
+        })
+      });
+      const cd = await cr.json();
+      const ans = cd.content?.find(b => b.type==="text")?.text || "";
+      if (ans) showAnswer(text, ans);
+      else setStatus("listening","listening…");
+    }
+  } catch(e) {
+    setStatus("listening","listening…");
+  }
+}
+</script>
+</body>
+</html>
